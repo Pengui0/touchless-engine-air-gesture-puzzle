@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Air-Puzzle: Absolute Order</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+    <style>
+        body { margin: 0; background: #000; color: #0f0; font-family: monospace; overflow: hidden; }
+        #ui { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
+        #msg { position: absolute; bottom: 30px; width: 100%; text-align: center; font-size: 1.4rem; text-shadow: 0 0 10px #0f0; }
+        #upload-zone { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.9); pointer-events: auto; z-index: 100; }
+        .btn { background: transparent; border: 2px solid #0f0; color: #0f0; padding: 20px 50px; cursor: pointer; font-size: 1.1rem; }
+        canvas { display: block; width: 100vw; height: 100vh; }
+        video { display: none; }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <div id="msg">AWAITING DATA UPLOAD...</div>
+    <div id="upload-zone">
+        <label class="btn" for="file-upload">START ORGANIZED 3x3</label>
+        <input type="file" id="file-upload" accept="image/*" style="display:none">
+    </div>
+</div>
+
+<canvas id="output_canvas"></canvas>
+<video id="input_video"></video>
+
+<script>
+const canvas = document.getElementById('output_canvas');
+const ctx = canvas.getContext('2d');
+const fileUpload = document.getElementById('file-upload');
+const msgEl = document.getElementById('msg');
+
+let pieces = [];
+let grabbed = null;
+let sourceImg = new Image();
+let isStarted = false;
+
+let puzzleSolved = false;
+let solveTime = 0;
+let particles = [];
+
+const GRID = 3;
+let PW, PH, GX, GY;
+
+fileUpload.onchange = (e) => {
+    const reader = new FileReader();
+    reader.onload = (f) => {
+        sourceImg.src = f.target.result;
+        sourceImg.onload = () => {
+            initGame();
+            puzzleSolved = false;
+            particles = [];
+            isStarted = true;
+            document.getElementById('upload-zone').style.display = 'none';
+            msgEl.innerText = "PINCH TO GRAB // ORGANIZED GRID";
+        };
+    };
+    reader.readAsDataURL(e.target.files[0]);
+};
+
+function initGame() {
+
+    const imgRatio = sourceImg.width / sourceImg.height;
+
+    const maxBoardHeight = window.innerHeight * 0.55;
+    const maxBoardWidth  = window.innerWidth * 0.5;
+
+    let boardHeight = maxBoardHeight;
+    let boardWidth  = boardHeight * imgRatio;
+
+    if (boardWidth > maxBoardWidth) {
+        boardWidth  = maxBoardWidth;
+        boardHeight = boardWidth / imgRatio;
+    }
+
+    PW = boardWidth / GRID;
+    PH = boardHeight / GRID;
+
+    GX = (window.innerWidth - boardWidth) / 2;
+    GY = (window.innerHeight - boardHeight) / 2 + 60;
+
+    const GAP = 25;
+    const SIDE_OFFSET = 90;
+    const TOP_OFFSET = 70;
+
+    const leftX  = GX - PW - SIDE_OFFSET;
+    const rightX = GX + boardWidth + SIDE_OFFSET;
+
+    const sideColumnHeight = (3 * PH) + (2 * GAP);
+    const sideStartY = (window.innerHeight - sideColumnHeight) / 2;
+
+    const topRowWidth = (3 * PW) + (2 * GAP);
+    const topStartX = (window.innerWidth - topRowWidth) / 2;
+    const topY = GY - PH - TOP_OFFSET;
+
+    const shuffled = [0,1,2,3,4,5,6,7,8].sort(() => Math.random() - 0.5);
+
+    pieces = shuffled.map((origId, index) => {
+
+        let x, y;
+
+        if (index < 3) {
+            x = leftX;
+            y = sideStartY + index * (PH + GAP);
+        }
+        else if (index < 6) {
+            x = rightX;
+            y = sideStartY + (index - 3) * (PH + GAP);
+        }
+        else {
+            x = topStartX + (index - 6) * (PW + GAP);
+            y = topY;
+        }
+
+        return {
+            id: origId,
+            x: x,
+            y: y,
+            tx: x,
+            ty: y,
+            homeX: x,
+            homeY: y,
+            w: PW,
+            h: PH,
+            sx: (origId % GRID) * (sourceImg.width / GRID),
+            sy: Math.floor(origId / GRID) * (sourceImg.height / GRID),
+            z: index
+        };
+    });
+}
+
+function checkCompletion() {
+    return pieces.every(p => {
+        const correctCol = p.id % GRID;
+        const correctRow = Math.floor(p.id / GRID);
+        const expectedX = GX + correctCol * PW;
+        const expectedY = GY + correctRow * PH;
+        return Math.abs(p.tx - expectedX) < 5 &&
+               Math.abs(p.ty - expectedY) < 5;
+    });
+}
+
+function onResults(results) {
+
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    if (!isStarted) return;
+
+    /* Ghost image */
+    ctx.save();
+    ctx.globalAlpha = 0.12;
+    ctx.drawImage(sourceImg, GX, GY, PW*GRID, PH*GRID);
+    ctx.restore();
+
+    /* Grid */
+    ctx.strokeStyle = "rgba(0,255,0,0.25)";
+    for (let i = 0; i <= GRID; i++) {
+        ctx.beginPath();
+        ctx.moveTo(GX + i*PW, GY);
+        ctx.lineTo(GX + i*PW, GY + PH*GRID);
+        ctx.moveTo(GX, GY + i*PH);
+        ctx.lineTo(GX + PW*GRID, GY + i*PH);
+        ctx.stroke();
+    }
+
+    /* Pieces */
+    pieces.sort((a,b)=>a.z-b.z).forEach(p=>{
+        p.x += (p.tx - p.x) * 0.25;
+        p.y += (p.ty - p.y) * 0.25;
+
+        ctx.drawImage(
+            sourceImg,
+            p.sx, p.sy,
+            sourceImg.width/GRID,
+            sourceImg.height/GRID,
+            p.x, p.y,
+            PW,
+            PH
+        );
+
+        ctx.strokeStyle = grabbed === p ? "#fff" : "#0f0";
+        ctx.strokeRect(p.x, p.y, PW, PH);
+    });
+
+    /* Celebration */
+    if (puzzleSolved) {
+
+        const t = (Date.now() - solveTime) / 1000;
+        const glow = 15 + Math.sin(t * 6) * 8;
+
+        ctx.save();
+        ctx.shadowColor = "#00ff88";
+        ctx.shadowBlur = glow;
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = "#00ff88";
+        ctx.strokeRect(GX - 6, GY - 6, PW*GRID + 12, PH*GRID + 12);
+        ctx.restore();
+
+        ctx.save();
+        ctx.fillStyle = "#00ff88";
+        ctx.font = "bold 48px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("ABSOLUTE ORDER ACHIEVED", canvas.width/2, GY - 50);
+        ctx.restore();
+
+        particles.forEach(p => {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vy += 0.15;
+            p.life--;
+
+            ctx.fillStyle = "#00ff88";
+            ctx.fillRect(p.x, p.y, 3, 3);
+        });
+
+        particles = particles.filter(p => p.life > 0);
+    }
+
+    /* Hand logic */
+    if (results.multiHandLandmarks) {
+        for (const landmarks of results.multiHandLandmarks) {
+
+            const tip = landmarks[8];
+            const thumb = landmarks[4];
+
+            const hx = tip.x * canvas.width;
+            const hy = tip.y * canvas.height;
+            const dist = Math.hypot(tip.x - thumb.x, tip.y - thumb.y);
+
+            if (dist < 0.05) {
+
+                if (!grabbed) {
+                    grabbed = [...pieces].sort((a,b)=>b.z-a.z).find(p =>
+                        hx > p.x - 40 && hx < p.x + PW + 40 &&
+                        hy > p.y - 40 && hy < p.y + PH + 40
+                    );
+                    if (grabbed) grabbed.z = Math.max(...pieces.map(p=>p.z)) + 1;
+                }
+
+                if (grabbed) {
+                    grabbed.tx = hx - PW/2;
+                    grabbed.ty = hy - PH/2;
+                }
+
+            } else if (grabbed) {
+
+                const col = Math.round((grabbed.tx - GX) / PW);
+                const row = Math.round((grabbed.ty - GY) / PH);
+
+                if (col>=0 && col<GRID && row>=0 && row<GRID) {
+                    grabbed.tx = GX + col*PW;
+                    grabbed.ty = GY + row*PH;
+                } else {
+                    grabbed.tx = grabbed.homeX;
+                    grabbed.ty = grabbed.homeY;
+                }
+
+                if (!puzzleSolved && checkCompletion()) {
+                    puzzleSolved = true;
+                    solveTime = Date.now();
+
+                    for (let i = 0; i < 80; i++) {
+                        particles.push({
+                            x: GX + (PW * GRID) / 2,
+                            y: GY + (PH * GRID) / 2,
+                            vx: (Math.random() - 0.5) * 8,
+                            vy: (Math.random() - 0.5) * 8,
+                            life: 80 + Math.random() * 40
+                        });
+                    }
+                }
+
+                grabbed = null;
+            }
+
+            drawConnectors(ctx, landmarks, HAND_CONNECTIONS, {color:'#0f0', lineWidth:1});
+        }
+    }
+}
+
+const hands = new Hands({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+});
+
+hands.setOptions({
+    maxNumHands: 1,
+    modelComplexity: 1,
+    minDetectionConfidence: 0.8,
+    minTrackingConfidence: 0.8
+});
+
+hands.onResults(onResults);
+
+new Camera(document.getElementById('input_video'), {
+    onFrame: async () => {
+        await hands.send({image: document.getElementById('input_video')});
+    },
+    width: 1280,
+    height: 720
+}).start();
+</script>
+</body>
+</html>
