@@ -32,6 +32,8 @@ Allow webcam access.
 Upload any image.
 Use a pinch gesture to solve the puzzle.
 
+Can clone the repo instead.
+
 Future Improvements
 Multi-hand support
 Difficulty levels (4x4, 5x5)
