@@ -2,7 +2,7 @@ Touchless Engine: Air Gesture Puzzle
 A browser-based 3x3 puzzle game controlled entirely using real-time hand gestures.
 Built using MediaPipe Hands, HTML5 Canvas, and Vanilla JavaScript.
 
-Features
+Respective Features
 Real-time hand tracking using MediaPipe
 Pinch gesture detection for grabbing pieces
 Smooth grid snapping logic
@@ -11,7 +11,7 @@ Completion detection system
 Particle celebration animation
 Fully browser-based (no installation required)
 
-How It Works
+How This Works
 MediaPipe detects hand landmarks from webcam feed.
 Distance between thumb tip and index tip determines pinch.
 When pinch is detected near a puzzle piece, it attaches.
@@ -26,7 +26,7 @@ JavaScript (ES6)
 MediaPipe Hands API
 Canvas Rendering API
 
-How To Run
+How To Run it
 Open the project in a modern browser (Chrome recommended).
 Allow webcam access.
 Upload any image.
